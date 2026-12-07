@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FraudGraph Analyst Dashboard</title>
+  <style>
+    :root { color-scheme: light; font-family: Inter, ui-sans-serif, system-ui, sans-serif; color: #17243b; background: #f3f6fb; }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    header { background: #17365e; color: white; padding: 22px max(24px, calc((100% - 1180px) / 2)); display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+    h1 { font-size: 1.35rem; margin: 0; }
+    main { max-width: 1180px; margin: 24px auto; padding: 0 18px; }
+    .panel, .metric { background: white; border: 1px solid #dce4ef; border-radius: 12px; box-shadow: 0 3px 14px #1834580c; }
+    .panel { padding: 20px; margin-bottom: 18px; }
+    .metrics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-bottom: 18px; }
+    .metric { padding: 18px; } .metric strong { display: block; font-size: 1.5rem; margin-top: 6px; }
+    .controls, .actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    button, select, input { font: inherit; border-radius: 7px; border: 1px solid #bdcadd; padding: 9px 11px; }
+    button { cursor: pointer; color: white; background: #24558e; border-color: #24558e; }
+    button.secondary { color: #234465; background: white; border-color: #bdcadd; }
+    button:hover { filter: brightness(.95); }
+    .quiet { color: #5b6b82; font-size: .92rem; }
+    .error { color: #a32132; margin: 10px 0; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { padding: 11px 9px; border-bottom: 1px solid #e6ebf2; text-align: left; vertical-align: top; }
+    th { color: #53647b; font-size: .84rem; }
+    tr[data-id] { cursor: pointer; } tr[data-id]:hover { background: #f4f8fd; }
+    .pill { border-radius: 99px; padding: 3px 9px; font-size: .8rem; background: #eef2f8; }
+    .high { color: #9f1d2c; background: #fff0f1; } .medium { color: #805200; background: #fff5d9; }
+    .detail-grid { display: grid; grid-template-columns: minmax(240px, .8fr) minmax(300px, 1.2fr); gap: 18px; }
+    .evidence { padding-left: 20px; } .evidence li { margin: 9px 0; }
+    svg { width: 100%; min-height: 270px; border: 1px solid #e5eaf1; border-radius: 8px; background: #fbfcfe; }
+    .hidden { display: none !important; }
+    @media (max-width: 720px) { header { padding: 18px; } .metrics { grid-template-columns: 1fr; } .detail-grid { grid-template-columns: 1fr; } .table-wrap { overflow-x: auto; } }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>FraudGraph <span class="quiet" style="color:#d7e5f6">Analyst dashboard · synthetic-data demo</span></h1>
+    <button id="logout" class="secondary hidden" type="button">Sign out</button>
+  </header>
+  <main>
+    <section id="loginPanel" class="panel hidden">
+      <h2>Analyst sign in</h2>
+      <p class="quiet">Use the analyst credentials configured for this application.</p>
+      <form id="loginForm" class="controls">
+        <input name="username" autocomplete="username" placeholder="Username" required>
+        <input name="password" type="password" autocomplete="current-password" placeholder="Password" required>
+        <button type="submit">Sign in</button>
+      </form>
+      <p id="loginError" class="error" role="alert"></p>
+    </section>
+
+    <section id="application" class="hidden">
+      <div id="notice" class="error" role="alert"></div>
+      <div class="metrics">
+        <div class="metric">Rings in view<strong id="ringCount">0</strong></div>
+        <div class="metric">High risk rings<strong id="highCount">0</strong></div>
+        <div class="metric">Synthetic data<strong id="syntheticLabel">Yes</strong></div>
+      </div>
+      <section class="panel">
+        <div class="controls" style="justify-content:space-between;margin-bottom:14px">
+          <div class="controls">
+            <label>Status <select id="statusFilter"><option value="">All</option><option value="open">Open</option><option value="confirmed">Confirmed</option><option value="false_positive">False positive</option></select></label>
+            <label>Minimum score <select id="scoreFilter"><option value="0">0</option><option value="30">30</option><option value="60">60</option><option value="80">80</option></select></label>
+            <button id="refresh" class="secondary" type="button">Refresh rings</button>
+          </div>
+          <div class="controls">
+            <button id="runDetection" type="button">Run detection</button>
+            <div id="developmentActions" class="controls">
+              <button id="generate" class="secondary" type="button">Generate demo data</button>
+              <button id="evaluate" class="secondary" type="button">Evaluate synthetic data</button>
+            </div>
+          </div>
+        </div>
+        <p id="actionResult" class="quiet" aria-live="polite"></p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Pattern</th><th>Score</th><th>Accounts</th><th>Status</th><th>Detected</th></tr></thead>
+            <tbody id="ringRows"><tr><td colspan="5" class="quiet">Loading...</td></tr></tbody>
+          </table>
+        </div>
+      </section>
+      <section id="detailPanel" class="panel hidden">
+        <div class="controls" style="justify-content:space-between">
+          <div><h2 id="detailTitle"></h2><p id="detailMeta" class="quiet"></p></div>
+          <div class="actions">
+            <button id="confirmRing" type="button">Confirm fraud</button>
+            <button id="dismissRing" class="secondary" type="button">Mark false positive</button>
+            <button id="explainRing" class="secondary" type="button">Explain evidence</button>
+          </div>
+        </div>
+        <div class="detail-grid">
+          <div><h3>Evidence</h3><ul id="evidenceList" class="evidence"></ul></div>
+          <div><h3>Neighbourhood graph</h3><svg id="graph" viewBox="0 0 640 300" role="img" aria-label="Ring neighbourhood graph"></svg></div>
+        </div>
+        <p id="reviewResult" class="quiet"></p>
+      </section>
+      <section id="evaluationPanel" class="panel hidden"><h2>Evaluation (synthetic ground truth)</h2><pre id="evaluationOutput"></pre></section>
+    </section>
+  </main>
+  <script>
+    const $ = (selector) => document.querySelector(selector);
+    let activeRing = null;
+
+    async function api(url, options = {}) {
+      const response = await fetch(url, { credentials: 'same-origin', ...options, headers: { 'content-type': 'application/json', ...(options.headers || {}) } });
+      const data = await response.json().catch(() => ({}));
+      if (response.status === 401) showLogin();
+      if (!response.ok) throw new Error(data.error || `Request failed (${response.status})`);
+      return data;
+    }
+
+    function showLogin() {
+      $('#loginPanel').classList.remove('hidden');
+      $('#application').classList.add('hidden');
+      $('#logout').classList.add('hidden');
+    }
+
+    async function showApplication() {
+      $('#loginPanel').classList.add('hidden');
+      $('#application').classList.remove('hidden');
+      $('#logout').classList.remove('hidden');
+      const session = await api('/api/auth/session');
+      $('#developmentActions').classList.toggle('hidden', !session.developmentEndpoints);
+      await loadRings();
+    }
+
+    async function loadRings() {
+      const query = new URLSearchParams();
+      if ($('#statusFilter').value) query.set('status', $('#statusFilter').value);
+      query.set('minScore', $('#scoreFilter').value);
+      try {
+        const result = await api(`/api/rings?${query}`);
+        const rows = $('#ringRows');
+        rows.replaceChildren();
+        $('#ringCount').textContent = result.rings.length;
+        $('#highCount').textContent = result.rings.filter((ring) => ring.score >= 60).length;
+        $('#syntheticLabel').textContent = result.synthetic ? 'Yes' : 'No';
+        if (!result.rings.length) {
+          rows.innerHTML = '<tr><td colspan="5" class="quiet">No rings match these filters. Generate or ingest data, then run detection.</td></tr>';
+          return;
+        }
+        for (const ring of result.rings) {
+          const row = document.createElement('tr');
+          row.dataset.id = ring.ringId;
+          const values = [
+            ring.pattern.replaceAll('_', ' '),
+            `${ring.score} / 100`,
+            ring.members.length,
+            ring.status.replaceAll('_', ' '),
+            new Date(ring.detectedAt).toLocaleString()
+          ];
+          for (let index = 0; index < values.length; index += 1) {
+            const value = values[index];
+            const cell = document.createElement('td');
+            if (index === 1) {
+              const score = ring.score >= 60 ? 'high' : ring.score >= 30 ? 'medium' : '';
+              const badge = document.createElement('span');
+              badge.className = `pill ${score}`.trim();
+              badge.textContent = value;
+              cell.append(badge);
+            } else {
+              cell.textContent = value;
+            }
+            row.append(cell);
+          }
+          row.addEventListener('click', () => openRing(ring.ringId));
+          rows.append(row);
+        }
+      } catch (error) {
+        $('#notice').textContent = error.message;
+      }
+    }
+
+    async function openRing(id) {
+      try {
+        activeRing = await api(`/api/rings/${encodeURIComponent(id)}`);
+        $('#detailPanel').classList.remove('hidden');
+        $('#detailTitle').textContent = activeRing.pattern.replaceAll('_', ' ');
+        $('#detailMeta').textContent = `${activeRing.members.length} members · score ${activeRing.score}/100 · ${activeRing.status.replaceAll('_', ' ')}`;
+        const list = $('#evidenceList');
+        list.replaceChildren();
+        for (const evidence of activeRing.evidence) {
+          const item = document.createElement('li');
+          item.textContent = evidence.reason || JSON.stringify(evidence);
+          list.append(item);
+        }
+        $('#reviewResult').textContent = activeRing.reviewNote ? `Review note: ${activeRing.reviewNote}` : '';
+        const graph = await api(`/api/graph/${encodeURIComponent(activeRing.members[0])}?depth=2`);
+        drawGraph(graph);
+        $('#detailPanel').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      } catch (error) {
+        $('#notice').textContent = error.message;
+      }
+    }
+
+    function drawGraph(data) {
+      const svg = $('#graph');
+      svg.replaceChildren();
+      const namespace = 'http://www.w3.org/2000/svg';
+      const nodes = data.nodes.slice(0, 30);
+      const positions = new Map(nodes.map((node, index) => {
+        const angle = 2 * Math.PI * index / Math.max(nodes.length, 1);
+        return [node.id, { x: 320 + Math.cos(angle) * 230, y: 150 + Math.sin(angle) * 105 }];
+      }));
+      for (const link of data.links) {
+        const start = positions.get(link.source);
+        const end = positions.get(link.target);
+        if (!start || !end) continue;
+        const line = document.createElementNS(namespace, 'line');
+        line.setAttribute('x1', start.x); line.setAttribute('y1', start.y);
+        line.setAttribute('x2', end.x); line.setAttribute('y2', end.y);
+        line.setAttribute('stroke', link.type === 'TRANSFER' ? '#d68a27' : '#9aacc2');
+        line.setAttribute('stroke-width', '2');
+        svg.append(line);
+      }
+      for (const node of nodes) {
+        const point = positions.get(node.id);
+        const group = document.createElementNS(namespace, 'g');
+        const circle = document.createElementNS(namespace, 'circle');
+        circle.setAttribute('cx', point.x); circle.setAttribute('cy', point.y);
+        circle.setAttribute('r', node.type === 'customer' || node.type === 'merchant' ? '22' : '16');
+        circle.setAttribute('fill', node.type === 'customer' ? '#dcecff' : node.type === 'merchant' ? '#ffe4d5' : '#e5f4e9');
+        circle.setAttribute('stroke', '#45617f');
+        const label = document.createElementNS(namespace, 'text');
+        label.setAttribute('x', point.x); label.setAttribute('y', point.y + 4);
+        label.setAttribute('text-anchor', 'middle'); label.setAttribute('font-size', '9');
+        label.textContent = node.id.length > 14 ? `${node.id.slice(0, 12)}…` : node.id;
+        group.append(circle, label); svg.append(group);
+      }
+    }
+
+    async function review(outcome) {
+      if (!activeRing) return;
+      const note = window.prompt(`Optional analyst note for ${outcome.replace('_', ' ')}`, '') || '';
+      try {
+        activeRing = await api(`/api/rings/${encodeURIComponent(activeRing.ringId)}/review`, {
+          method: 'POST', body: JSON.stringify({ outcome, note })
+        });
+        $('#reviewResult').textContent = `Review saved: ${activeRing.status}${note ? ` — ${note}` : ''}`;
+        await loadRings();
+        await openRing(activeRing.ringId);
+      } catch (error) { $('#notice').textContent = error.message; }
+    }
+
+    $('#loginForm').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const values = Object.fromEntries(new FormData(event.currentTarget));
+      try {
+        await api('/api/auth/login', { method: 'POST', body: JSON.stringify(values) });
+        $('#loginError').textContent = '';
+        await showApplication();
+      } catch (error) { $('#loginError').textContent = error.message; }
+    });
+    $('#logout').addEventListener('click', async () => {
+      await api('/api/auth/logout', { method: 'POST', body: '{}' });
+      showLogin();
+    });
+    $('#refresh').addEventListener('click', loadRings);
+    $('#statusFilter').addEventListener('change', loadRings);
+    $('#scoreFilter').addEventListener('change', loadRings);
+    $('#confirmRing').addEventListener('click', () => review('confirmed'));
+    $('#dismissRing').addEventListener('click', () => review('false_positive'));
+    $('#runDetection').addEventListener('click', async () => {
+      try {
+        const result = await api('/api/detect', { method: 'POST', body: '{}' });
+        $('#actionResult').textContent = `Detection complete: ${result.ringsFound} rings, ${result.flaggedAccounts} accounts in review queue, ${result.durationMs} ms. Synthetic: ${result.synthetic ? 'yes' : 'no'}.`;
+        await loadRings();
+      } catch (error) { $('#notice').textContent = error.message; }
+    });
+    $('#generate').addEventListener('click', async () => {
+      const seed = Number(window.prompt('Seed for reproducible synthetic data', '42'));
+      if (!Number.isSafeInteger(seed) || seed < 0) return;
+      try {
+        const result = await api('/api/generate', { method: 'POST', body: JSON.stringify({ seed, accounts: 300, ringsPerPattern: 2 }) });
+        $('#actionResult').textContent = `Generated synthetic dataset: ${result.accountCount} accounts, ${result.plantedRingCount} planted rings (seed ${result.seed}).`;
+      } catch (error) { $('#notice').textContent = error.message; }
+    });
+    $('#evaluate').addEventListener('click', async () => {
+      try {
+        const result = await api('/api/evaluate?threshold=60');
+        $('#evaluationPanel').classList.remove('hidden');
+        $('#evaluationOutput').textContent = JSON.stringify(result, null, 2);
+      } catch (error) { $('#notice').textContent = error.message; }
+    });
+    $('#explainRing').addEventListener('click', async () => {
+      if (!activeRing) return;
+      try {
+        const result = await api(`/api/rings/${encodeURIComponent(activeRing.ringId)}/explain`, { method: 'POST', body: '{}' });
+        $('#reviewResult').textContent = `${result.summary} (${result.mode})`;
+      } catch (error) { $('#notice').textContent = error.message; }
+    });
+
+    api('/api/auth/session').then(showApplication).catch(showLogin);
+  </script>
+</body>
+</html>

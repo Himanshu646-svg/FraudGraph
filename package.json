@@ -1,0 +1,21 @@
+{
+  "name": "fraudgraph",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Explainable graph-based fraud ring detection on synthetic payment data",
+  "main": "backend/server.js",
+  "scripts": {
+    "start": "node backend/server.js",
+    "dev": "node --watch backend/server.js",
+    "test": "node --test",
+    "evaluate": "node backend/scripts/evaluate.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "mongoose": "^8.9.5"
+  }
+}
